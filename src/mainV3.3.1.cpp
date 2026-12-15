@@ -154,7 +154,7 @@ void Lessons() {
     drawDigit(breakNumber, 0, set.colorBreak);
     drawNumber((set.lessons[breakNumber * 2] / 60) - timeNow, 15 * LED_IN_SEGMENT, set.colorBreak);
     blinc(set.colorBreak);
-  }
+  } 
 }
 
 // ============ BUZZER ============
