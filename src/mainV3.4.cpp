@@ -14,7 +14,6 @@
 #include <GyverNTP.h>
 #include <SettingsGyver.h>
 #include <ESP8266WiFi.h>
-#include <DNSServer.h>
 
 GyverDS3231 rtc(1);
 
@@ -25,8 +24,6 @@ Adafruit_NeoPixel CL(29 * LED_IN_SEGMENT, LED_PIN, NEO_GRB + NEO_KHZ800);
 GyverDBFile db(&LittleFS, "/WiFi.set", 1000);
 
 SettingsGyver sett("Smart School Clock", &db);
-
-DNSServer dnsServer;
 
 // ============ DATA ============
 DB_KEYS(sta, ssid, pass, apPass, webPass);
@@ -123,7 +120,7 @@ void blinc(uint32_t color) {
 void DS3231() {
   Datime now(rtc);
 
-  drawNumber((now.hour + set.timeZome) % 24, 0, set.colorTime);
+  drawNumber(now.hour + set.timeZome, 0, set.colorTime);
   drawNumber(now.minute, 15 * LED_IN_SEGMENT, set.colorTime);
 
   blinc(set.colorTime);
@@ -440,9 +437,6 @@ void setup() {
   WiFi.mode(WIFI_AP_STA);
   WiFi.softAP("Smart_School_Clock_AP", db[sta::apPass]);
 
-  dnsServer.setErrorReplyCode(DNSReplyCode::NoError);
-  dnsServer.start(53, "*", WiFi.softAPIP());
-
   if (db[sta::ssid].length() > 0) {
     WiFi.begin(db[sta::ssid], db[sta::pass]);
   }
@@ -461,7 +455,6 @@ void setup() {
 
 // ============ LOOP ============
 void loop() {
-  dnsServer.processNextRequest();
   db.tick();
   set_f.tick();
   sett.tick();
