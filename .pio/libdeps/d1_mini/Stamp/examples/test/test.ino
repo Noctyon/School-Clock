@@ -15,15 +15,15 @@ void setup() {
     Serial.begin(115200);
     // unix to date test
     for (uint32_t i = 0; i < 365 * 100ul; i++) {
-        uint32_t unix = 946684800 + 86400ul * i + random(86400);
-        time_t t = unix - 946684800;
+        uint32_t unix = _STAMP_2000_1_1 + 86400ul * i + random(86400);
+        time_t t = unix - _STAMP_2000_1_1;
         tm tt;
         gmtime_r(&t, &tt);
 
         Stamp dt(unix);
         Datime dt_s = dt.get();
 
-        if (dt_s.year != (tt.tm_year + 1900) ||
+        if (dt_s.year != (uint16_t)(tt.tm_year + 1900) ||
             dt_s.month != (tt.tm_mon + 1) ||
             dt_s.day != (tt.tm_mday) ||
             dt_s.hour != (tt.tm_hour) ||
@@ -37,8 +37,8 @@ void setup() {
 
     // date to unix test
     for (uint32_t i = 0; i < 365 * 100ul; i++) {
-        uint32_t unix = 946684800 + 86400ul * i + random(86400);
-        time_t t = unix - 946684800;
+        uint32_t unix = _STAMP_2000_1_1 + 86400ul * i + random(86400);
+        time_t t = unix - _STAMP_2000_1_1;
         tm tt;
         gmtime_r(&t, &tt);
 

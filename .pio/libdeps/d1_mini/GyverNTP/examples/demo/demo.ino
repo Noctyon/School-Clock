@@ -47,8 +47,8 @@ void loop() {
         dt.year;
         dt.second;
         dt.hour;
-        dt.weekDay;
-        dt.yearDay;
+        dt.weekDay();
+        dt.yearDay();
         // ... и прочие методы и переменные Datime
 
         // чтение напрямую, медленнее чем вывод в Datime
@@ -59,7 +59,7 @@ void loop() {
 
         // сравнение
         NTP == DaySeconds(12, 35, 0);            // сравнение с DaySeconds (время равно 12:35:00)
-        NTP == 1738237474;                       // сравнение с unix
+        NTP == 1738237474ul;                     // сравнение с unix
         NTP == Datime(2025, 1, 30, 14, 14, 30);  // сравнение с Datime
     }
 

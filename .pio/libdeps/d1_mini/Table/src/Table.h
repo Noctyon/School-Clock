@@ -59,12 +59,15 @@ class Table : public tbl::table_t {
 
     // получить строку таблицы. Отрицательные числа - получить с конца
     tbl::Row get(int row) {
-        if (row < 0) row += rows();
-        if (row < 0) row = 0;
-        return tbl::Row(row, *this);
+        int32_t idx = row;
+        if (idx < 0) idx += rows();
+
+        if (idx < 0 || idx >= rows()) {
+            return tbl::Row(UINT16_MAX, *this);
+        }
+        return tbl::Row(idx, *this);
     }
 
-#if _TABLE_USE_FOLD
     // добавить строку со значениями в конец
     template <typename... Args>
     bool append(Args... args) {
@@ -81,7 +84,6 @@ class Table : public tbl::table_t {
         scrollUp();
         get(-1).write(args...);
     }
-#endif
 
     // получить ячейку
     inline tbl::Cell get(int row, uint8_t col) {
@@ -89,10 +91,16 @@ class Table : public tbl::table_t {
     }
 
     // дублировать последнюю строку и добавить в конец
+    // дублировать последнюю строку и добавить в конец
     bool dupLast() {
-        if (!rows() || !add()) return false;
-        uint8_t* p = _data.buf() + _data.size();
-        memcpy(p - _rowSize, p - _rowSize * 2, _rowSize);
+        uint16_t oldRows = rows();
+        if (!oldRows || !add()) return false;
+
+        if (rows() > oldRows) {
+            uint8_t* dst = _data.buf() + (size_t)(rows() - 1) * _rowSize;
+            uint8_t* src = _data.buf() + (size_t)(oldRows - 1) * _rowSize;
+            memcpy(dst, src, _rowSize);
+        }
         return true;
     }
 
@@ -105,7 +113,7 @@ class Table : public tbl::table_t {
         }
         p.println();
 
-        for (uint8_t row = 0; row < rows(); row++) {
+        for (uint16_t row = 0; row < rows(); row++) {
             p.print(row);
             p.print('.');
             p.print('\t');
@@ -143,7 +151,7 @@ class Table : public tbl::table_t {
                     case cell_t::Char32:
                     case cell_t::Char64:
                     case cell_t::Char128:
-                    case cell_t::Char256:
+                    case cell_t::Char254:
                         s += cell.str();
                         break;
 

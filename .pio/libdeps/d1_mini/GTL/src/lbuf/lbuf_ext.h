@@ -26,18 +26,19 @@ class lbuf_ext {
 
     // запись в буфер по номеру
     void write(size_t n, T val) {
-        read(n) = val;
+        get(n) = val;
     }
 
-    // чтение из буфера по номеру
-    T& read(size_t n) const {
-        size_t i = _head + n;
-        return buffer[i >= _cap ? i - _cap : i];
+    // чтение из буфера по номеру. Отрицательный - с конца
+    T& get(int i) {
+        return (i >= int(_cap) || i < -int(_cap)) ? buffer[0] : (*this)[i];
     }
 
-    // чтение из буфера по номеру
-    inline T& operator[](size_t n) const {
-        return read(n);
+    // получить по индексу от начала без проверок. Отрицательный - с конца
+    T& operator[](int i) {
+        if (i < 0) i += _cap;
+        i += _head;
+        return buffer[(i >= int(_cap)) ? i - _cap : i];
     }
 
     // позиция первого (левого) элемента
@@ -56,6 +57,11 @@ class lbuf_ext {
     }
 
     T* buffer = nullptr;
+
+    // legacy
+    T& read(int i) {
+        return get(i);
+    }
 
    private:
     Ti _cap = 0, _head = 0;

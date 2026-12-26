@@ -80,7 +80,7 @@ class TableFileStatic {
             p.print('.');
             p.print('\t');
             for (uint8_t col = 0; col < inf.cols; col++) {
-                uint8_t size = tbl::typeSize(inf.getType(col));
+                size_t size = tbl::typeSize(inf.getType(col));
                 uint8_t raw[size];
                 _fread(file, raw, size);
                 // TABLE_TYPES
@@ -99,7 +99,7 @@ class TableFileStatic {
                     case cell_t::Char32:
                     case cell_t::Char64:
                     case cell_t::Char128:
-                    case cell_t::Char256:
+                    case cell_t::Char254:
                         p.print((const char*)raw);
                         break;
 
@@ -154,33 +154,31 @@ class TableFileStatic {
             File file = _fs->open(_path, "w");
             if (!file) return false;
 
-            if (!_fwrite(file, &cols, 1)) goto erase;
-
+            bool ok = _fwrite(file, &cols, 1);
             uint16_t rows = 0;
-            if (!_fwrite(file, &rows, 2)) goto erase;
+            if (ok) ok = _fwrite(file, &rows, sizeof(rows));
 
-            bool err = false;
             va_list types;
             va_start(types, cols);
             for (uint8_t col = 0; col < cols; col++) {
                 uint8_t type = va_arg(types, int);
-                if (!_fwrite(file, &type, 1)) {
-                    err = true;
-                    break;
-                }
+                if (ok) ok = _fwrite(file, &type, 1);
             }
             va_end(types);
-            if (err) goto erase;
+
+            file.close();
+
+            if (!ok) {
+                if (!_fs->remove(_path)) {
+                    File empty = _fs->open(_path, "w");
+                    if (empty) empty.close();
+                }
+                return false;
+            }
         }
-
         return true;
-
-    erase:
-        File file = _fs->open(_path, "w");
-        return false;
     }
 
-#if _TABLE_USE_FOLD
     // добавить строку к таблице (сдвинет таблицу, если превышает макс. строк)
     template <typename... Args>
     bool append(Args... args) {
@@ -194,7 +192,7 @@ class TableFileStatic {
         _inf = &inf;
         _file = &file;
 
-        (void)(_write(args), ...);
+        _writeArgs(args...);
         while (_col < inf.cols) _write(0);
         file.close();
 
@@ -213,22 +211,23 @@ class TableFileStatic {
             strcpy(tempName, _path);
             strcat(tempName, suffix);
             File temp = _fs->open(tempName, "w");
+            size_t offset = 3 + inf.cols + (size_t)rowSize * (inf.rows - _maxRows);
 
             if (!file ||
-                !file.seek(1 + 2 + inf.cols + rowSize * (inf.rows - _maxRows)) ||
+                !file.seek(offset) ||
                 !temp ||
                 !_fwrite(temp, &inf.cols, 1) ||
                 !_fwrite(temp, &_maxRows, 2) ||
                 !_fwrite(temp, inf.types.buf(), inf.cols) ||
-                !_fcpy(temp, file, rowSize, _maxRows)) {
+                !_fcpy(temp, file, rowSize * (size_t)_maxRows)) {
                 temp.close();
                 _fs->remove(tempName);
                 return false;
             }
             temp.close();
             file.close();
-            _fs->remove(_path);
-            _fs->rename(tempName, _path);
+            if (!_fs->remove(_path)) return false;
+            if (!_fs->rename(tempName, _path)) return false;
         } else {
             file = _fs->open(_path, "r+");
             if (!file ||
@@ -237,14 +236,13 @@ class TableFileStatic {
         }
         return true;
     }
-#endif
 
    private:
     fs::FS* _fs = nullptr;
     const char* _path = "";
     File* _file;
     Info* _inf;
-    uint16_t _maxRows;
+    uint16_t _maxRows = 0;
     uint8_t _col;
 
     bool _fread(File& file, void* data, int len) {
@@ -253,15 +251,23 @@ class TableFileStatic {
     bool _fwrite(File& file, void* data, size_t len) {
         return file.write((uint8_t*)data, len) == len;
     }
-    bool _fcpy(File& to, File& from, uint16_t chunkSize, uint16_t amount) {
-        uint8_t buf[chunkSize];
-        while (amount) {
-            if (from.read(buf, chunkSize) != chunkSize) break;
-            if (to.write(buf, chunkSize) != chunkSize) break;
-            amount--;
+    bool _fcpy(File& to, File& from, size_t size) {
+        uint8_t buf[64];
+
+        while (size) {
+            size_t len = size < sizeof(buf) ? size : sizeof(buf);
+            if (from.read(buf, len) != len) return false;
+            if (to.write(buf, len) != len) return false;
+            size -= len;
         }
-        return !amount;
+        return true;
     }
+
+    template <typename T, typename... Rest>
+    void _writeArgs(T first, Rest... rest) {
+        if (_write(first)) _writeArgs(rest...);
+    }
+    void _writeArgs() {}
 
     template <typename T>
     bool _write(T arg) {
@@ -299,6 +305,10 @@ class TableFileStatic {
         }
         return false;
     }
+
+    bool _write(const String& arg) {
+        return _write(arg.c_str());
+    }
     bool _write(const char* arg) {
         if (_col >= _inf->cols) return false;
 
@@ -310,7 +320,7 @@ class TableFileStatic {
             case cell_t::Char32:
             case cell_t::Char64:
             case cell_t::Char128:
-            case cell_t::Char256: {
+            case cell_t::Char254: {
                 size_t len = tbl::typeSize(type);
                 char buf[len];
                 strncpy(buf, arg, len - 1);

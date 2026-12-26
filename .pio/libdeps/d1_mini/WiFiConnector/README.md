@@ -28,7 +28,7 @@ ESP8266, ESP32
 // имя AP, пароль AP, таймаут в секундах, отключать AP при успешном подключении к STA (иначе AP_STA)
 WiFiConnectorClass(const String& APname = "ESP AP",
                     const String& APpass = "",
-                    uint16_t timeout = 60,
+                    uint16_t timeout = 60 * 3,
                     bool closeAP = true);
 
 // установить имя AP
@@ -37,7 +37,7 @@ void setName(const String& name);
 // установить пароль AP
 void setPass(const String& pass);
 
-// установить таймаут в секундах
+// установить таймаут подключения в секундах. 0 - отключить таймаут
 void setTimeout(uint16_t timeout);
 
 // автоматически отключать AP при подключении к STA (умолч. вкл)

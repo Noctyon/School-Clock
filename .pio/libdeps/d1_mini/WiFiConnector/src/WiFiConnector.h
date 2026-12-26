@@ -14,7 +14,7 @@ class WiFiConnectorClass {
     // имя AP, пароль AP, таймаут в секундах, отключать AP при успешном подключении к STA (иначе AP_STA)
     WiFiConnectorClass(const String& APname = "ESP AP",
                        const String& APpass = "",
-                       uint16_t timeout = 60,
+                       uint16_t timeout = 60 * 3,
                        bool closeAP = true) : _APname(APname),
                                               _APpass(APpass),
                                               _tout(timeout * 1000ul),
@@ -30,7 +30,7 @@ class WiFiConnectorClass {
         _APpass = pass;
     }
 
-    // установить таймаут в секундах
+    // установить таймаут в секундах. 0 - отключить таймаут
     void setTimeout(uint16_t timeout) {
         _tout = timeout * 1000ul;
     }
@@ -79,7 +79,7 @@ class WiFiConnectorClass {
                 if (_closeAP) WiFi.softAPdisconnect(true);
                 return 1;
 
-            } else if (millis() - _tmr >= _tout) {
+            } else if (_tout && millis() - _tmr >= _tout) {
                 _tryConnect = false;
                 WiFi.disconnect();
                 WiFi.mode(WIFI_AP);

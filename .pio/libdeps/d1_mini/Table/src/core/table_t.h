@@ -1,7 +1,8 @@
 #pragma once
 #include <Arduino.h>
 #include <GTL.h>
-#include <StreamIO.h>
+
+#include "./io.h"
 
 // TABLE_TYPES
 enum class cell_t : int {
@@ -22,10 +23,8 @@ enum class cell_t : int {
     Char32,
     Char64,
     Char128,
-    Char256,
+    Char254,
 };
-
-#define _TABLE_USE_FOLD (__cplusplus >= 201703L || defined(TABLE_USE_FOLD) || defined(ESP32) || defined(__AVR__))
 
 namespace tbl {
 
@@ -48,7 +47,7 @@ static const __FlashStringHelper* readType(cell_t type) {
         case cell_t::Char32: return F("Char32");
         case cell_t::Char64: return F("Char64");
         case cell_t::Char128: return F("Char128");
-        case cell_t::Char256: return F("Char256");
+        case cell_t::Char254: return F("Char254");
         default: break;
     }
     return F("None");
@@ -77,7 +76,7 @@ static size_t typeSize(cell_t type) {
         case cell_t::Char32: return 33;
         case cell_t::Char64: return 65;
         case cell_t::Char128: return 129;
-        case cell_t::Char256: return 257;
+        case cell_t::Char254: return 255;
         default:
             break;
     }
@@ -127,12 +126,25 @@ class table_t {
 
     // зарезервировать количество строк
     bool reserve(uint16_t rows) {
-        return cols() ? _data.resize(rows * _rowSize) : 0;
+        if (!cols() || !_rowSize) return false;
+
+        size_t size = (size_t)rows * _rowSize;
+        return size <= _data.size() || _data.resize(size);
+    }
+
+    // освободить неиспользуемую память
+    bool shrinkToFit() {
+        return _data.resize((size_t)_rows * _rowSize);
     }
 
     // установить лимит кол-ва строк для add/append, будет прокручивать при превышении. 0 - отключить
     void setLimit(uint16_t limit) {
         _limit = limit;
+    }
+
+    // вместимость таблицы в строках
+    size_t capacity() const {
+        return _rowSize ? _data.size() / _rowSize : 0;
     }
 
     // добавить строку в конец
@@ -148,7 +160,7 @@ class table_t {
     bool remove(int row) {
         if (!rows()) return false;
         if (row < 0) row += rows();
-        if (row < 0) return false;
+        if (row < 0 || (uint16_t)row >= rows()) return false;
 
         uint8_t* p = _data.buf() + row * _rowSize;
         memmove(p, p + _rowSize, (rows() - row - 1) * _rowSize);
@@ -158,8 +170,9 @@ class table_t {
     }
 
     // удалить все строки
-    void removeAll() {
+    void removeAll(bool freeMemory = false) {
         _rows = 0;
+        if (freeMemory) _data.reset();
         _change();
     }
 
@@ -204,7 +217,7 @@ class table_t {
 
     // экспортировать таблицу в буфер размера writeSize()
     bool writeTo(uint8_t* buffer) {
-        Writer wr(buffer);
+        BufferWriter wr(buffer);
         return writeTo(wr);
     }
 
@@ -224,6 +237,7 @@ class table_t {
     }
 
     void* _cellP(uint16_t row, uint8_t col) {
+        if (row >= _rows || col >= _types.size()) return nullptr;
         return _data.buf() + row * _rowSize + _shifts[col];
     }
 
@@ -233,7 +247,11 @@ class table_t {
     }
 
    protected:
+#ifdef TABLE_ROW_16BIT
+    gtl::array<uint16_t> _shifts;
+#else
     gtl::array<uint8_t> _shifts;
+#endif
     gtl::array<uint8_t> _types;
     gtl::array<uint8_t> _data;
     uint16_t _rowSize = 0;

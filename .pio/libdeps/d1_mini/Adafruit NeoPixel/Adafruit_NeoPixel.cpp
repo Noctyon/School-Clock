@@ -22,6 +22,7 @@
  * Written by Phil "Paint Your Dragon" Burgess for Adafruit Industries,
  * with contributions by PJRC, Michael Miller and other members of the
  * open source community.
+ * Minor change in timing for CH32 @48MHz by Maxint-RD 20260126.
  *
  * @section license License
  *
@@ -57,7 +58,7 @@
 //#define NRF52_DISABLE_INT
 #endif
 
-#if defined(ARDUINO_ARCH_NRF52840)
+#if defined(ARDUINO_ARCH_NRF52840) || defined(ARDUINO_ARCH_NRF52832)
 #if defined __has_include
 #if __has_include(<pinDefinitions.h>)
 #include <pinDefinitions.h>
@@ -226,6 +227,60 @@ void Adafruit_NeoPixel::updateType(neoPixelType t) {
 
 #if defined(ARDUINO_ARCH_CH32)
 
+#if defined(CH32V4x7)
+
+/*!
+  @brief  Count CPU ticks across the Arduino core's millisecond SysTick wrap.
+  @param  start  Counter value at the start of the pulse.
+  @param  wrap   Number of ticks in one SysTick period.
+  @return Elapsed ticks, including a counter wrap if one occurred.
+*/
+static inline uint32_t ch32v4x7ElapsedTicks(uint32_t start, uint32_t wrap) {
+  uint32_t now = SysTick->CNT;
+  if (now >= start) {
+    return now - start;
+  }
+  return now + wrap - start;
+}
+
+/*!
+  @brief  Send an 800 kHz pixel buffer on CH32V407/467 at 100 or 200 MHz.
+  @param  ch_port   Output GPIO port.
+  @param  ch_pin    Output pin mask.
+  @param  pixels   RGB or RGBW bytes in wire order.
+  @param  numBytes Number of bytes to transmit.
+  @param  is800KHz True for the supported 800 kHz protocol.
+*/
+static void ch32Show(GPIO_TypeDef *ch_port, uint32_t ch_pin, uint8_t *pixels,
+                     uint32_t numBytes, bool is800KHz) {
+  if (!is800KHz) {
+    return; // As on the other CH32 parts, 400 kHz pixels are not supported.
+  }
+
+  // Allow for GPIO writes and polling overhead. Pad timing is verified with
+  // timer/DMA capture at both supported CPU clocks. SysTick runs at HCLK.
+  const uint32_t wrap = SysTick->CMP + 1;
+  const uint32_t ticksPerMicrosecond = F_CPU / 1000000;
+  const uint32_t period = ticksPerMicrosecond * 1150 / 1000;
+  const uint32_t zeroHigh = ticksPerMicrosecond * 250 / 1000;
+  const uint32_t oneHigh = ticksPerMicrosecond * 700 / 1000;
+  for (uint32_t i = 0; i < numBytes; i++) {
+    uint8_t value = pixels[i];
+    for (uint8_t mask = 0x80; mask; mask >>= 1) {
+      uint32_t highTicks = (value & mask) ? oneHigh : zeroHigh;
+      ch_port->BSHR = ch_pin;
+      uint32_t start = SysTick->CNT;
+      while (ch32v4x7ElapsedTicks(start, wrap) < highTicks) {
+      }
+      ch_port->BCR = ch_pin;
+      while (ch32v4x7ElapsedTicks(start, wrap) < period) {
+      }
+    }
+  }
+}
+
+#else
+
 // F_CPU is defined to SystemCoreClock (not constant number)
 #if SYSCLK_FREQ_144MHz_HSE == 144000000 || SYSCLK_FREQ_HSE == 144000000 || \
   SYSCLK_FREQ_144MHz_HSI == 144000000 || SYSCLK_FREQ_HSI == 144000000
@@ -273,10 +328,12 @@ static void ch32Show(GPIO_TypeDef* ch_port, uint32_t ch_pin, uint8_t* pixels, ui
       *set = ch_pin;
       __asm volatile ("nop; nop; nop; nop; nop; nop; nop; nop;"
         "nop; nop; nop; nop; nop; nop; nop; nop;"
+        "nop; nop; nop; nop; nop; nop; nop;"
+#if CH32_F_CPU >= 56000000
+        "nop; nop;"
         "nop; nop; nop; nop; nop; nop; nop; nop;"
         "nop; nop; nop; nop; nop; nop; nop; nop;"
-        "nop; nop; nop; nop; nop; nop; nop; nop;"
-        "nop;"
+#endif
 #if CH32_F_CPU >= 72000000
         "nop; nop; nop; nop; nop; nop; nop;"
         "nop; nop; nop; nop; nop; nop;"
@@ -299,9 +356,11 @@ static void ch32Show(GPIO_TypeDef* ch_port, uint32_t ch_pin, uint8_t* pixels, ui
 
       // Low 450ns
       *clr = ch_pin;
-      __asm volatile ("nop; nop; nop; nop; nop; nop; nop; nop;"
+      __asm volatile ("nop; nop;"
+#if CH32_F_CPU >= 56000000
+        "nop; nop; nop; nop; nop; nop; nop;"
         "nop; nop; nop; nop; nop; nop; nop; nop;"
-        "nop;"
+#endif
 #if CH32_F_CPU >= 72000000
         "nop; nop; nop; nop; nop; nop; nop; nop; nop;"
 #endif
@@ -320,8 +379,9 @@ static void ch32Show(GPIO_TypeDef* ch_port, uint32_t ch_pin, uint8_t* pixels, ui
       // High 400ns
       *set = ch_pin;
       __asm volatile ("nop; nop; nop; nop; nop; nop; nop; nop;"
-        "nop; nop; nop; nop; nop; nop; nop; nop;"
-        "nop;"
+#if CH32_F_CPU >= 56000000
+        "nop; nop; nop; nop; nop; nop; nop; nop; nop;"
+#endif
 #if CH32_F_CPU >= 72000000
         "nop; nop; nop; nop; nop; nop; nop;"
 #endif
@@ -340,10 +400,13 @@ static void ch32Show(GPIO_TypeDef* ch_port, uint32_t ch_pin, uint8_t* pixels, ui
       // Low 850ns
       *clr = ch_pin;
       __asm volatile ("nop; nop; nop; nop; nop; nop; nop; nop;"
+        "nop; nop; nop; nop;"
+#if CH32_F_CPU >= 56000000
+        "nop;"
         "nop; nop; nop; nop; nop; nop; nop; nop;"
         "nop; nop; nop; nop; nop; nop; nop; nop;"
         "nop; nop; nop; nop; nop; nop; nop; nop;"
-        "nop; nop; nop; nop; nop;"
+#endif
 #if CH32_F_CPU >= 72000000
         "nop; nop; nop;"
         "nop; nop; nop; nop; nop; nop; nop; nop;"
@@ -380,7 +443,8 @@ static void ch32Show(GPIO_TypeDef* ch_port, uint32_t ch_pin, uint8_t* pixels, ui
 
   // NVIC_EnableIRQ(SysTicK_IRQn);
 }
-#endif
+#endif // CH32V4x7
+#endif // ARDUINO_ARCH_CH32
 
 #if defined(ESP8266)
 // ESP8266 show() is external to enforce ICACHE_RAM_ATTR execution
@@ -400,6 +464,12 @@ extern "C" void espShow(uint16_t pin, uint8_t *pixels, uint32_t numBytes,
 extern "C" void k210Show(uint8_t pin, uint8_t *pixels, uint32_t numBytes,
                          boolean is800KHz);
 #endif // KENDRYTE_K210
+
+
+#if defined(ARDUINO_ARCH_PSOC6)
+extern "C" void psoc6_show(uint8_t pin, uint8_t *pixels, uint32_t numBytes,
+                         boolean is800KHz);
+#endif
 /*!
   @brief   Transmit pixel data in RAM to NeoPixels.
   @note    On most architectures, interrupts are temporarily disabled in
@@ -440,8 +510,22 @@ void Adafruit_NeoPixel::show(void) {
 
   // NRF52 may use PWM + DMA (if available), may not need to disable interrupt
   // ESP32 may not disable interrupts because espShow() uses RMT which tries to acquire locks
-#if !(defined(NRF52) || defined(NRF52_SERIES) || defined(ESP32))
+#if defined(ARDUINO_ARCH_CH32) && defined(CH32V4x7)
+  // QingKe V3V uses GINTENR (CSR 0x800) for global interrupt enables. Preserve
+  // the original state, including when show() is called with IRQs disabled.
+  uint32_t irqState;
+  const uint32_t irqEnableMask = 0x88;
+  __asm volatile("csrrc %0, 0x800, %1"
+                 : "=r"(irqState)
+                 : "r"(irqEnableMask)
+                 : "memory");
+  __asm volatile("fence.i" ::: "memory");
+#elif !(defined(NRF52) || defined(NRF52_SERIES) || defined(ESP32) || defined(ARDUINO_ARCH_RP2040)) // RP2040 uses PIO
   noInterrupts(); // Need 100% focus on instruction timing
+#endif
+
+#if defined(ARDUINO_ARCH_PSOC6)
+  psoc6_show(pin, pixels, numBytes, is800KHz);
 #endif
 
 #if defined(__AVR__)
@@ -467,6 +551,14 @@ void Adafruit_NeoPixel::show(void) {
   // Keep in mind only one CPU speed case actually gets compiled; the
   // resulting program isn't as massive as it might look from source here.
 
+// The 8 and 12 MHz code writes PORTF with `out`, which can't reach it on
+// ATmega64/128 (PORTF is outside the I/O space there), so skip it on those.
+#if defined(PORTF) && !defined(__AVR_ATmega64__) && \
+    !defined(__AVR_ATmega64A__) && !defined(__AVR_ATmega128__) && \
+    !defined(__AVR_ATmega128A__)
+#define NEO_PORTF_OUT
+#endif
+
 // 8 MHz(ish) AVR ---------------------------------------------------------
 #if (F_CPU >= 7400000UL) && (F_CPU <= 9500000UL)
 
@@ -485,7 +577,7 @@ void Adafruit_NeoPixel::show(void) {
     // PORTD OUTPUT ----------------------------------------------------
 
 #if defined(PORTD)
-#if defined(PORTB) || defined(PORTC) || defined(PORTF)
+#if defined(PORTB) || defined(PORTC) || defined(NEO_PORTF_OUT)
     if (port == &PORTD) {
 #endif // defined(PORTB/C/F)
 
@@ -644,7 +736,7 @@ void Adafruit_NeoPixel::show(void) {
           : [port] "I"(_SFR_IO_ADDR(PORTD)), [ptr] "e"(ptr), [hi] "r"(hi),
             [lo] "r"(lo));
 
-#if defined(PORTB) || defined(PORTC) || defined(PORTF)
+#if defined(PORTB) || defined(PORTC) || defined(NEO_PORTF_OUT)
     } else // other PORT(s)
 #endif // defined(PORTB/C/F)
 #endif // defined(PORTD)
@@ -652,7 +744,7 @@ void Adafruit_NeoPixel::show(void) {
     // PORTB OUTPUT ----------------------------------------------------
 
 #if defined(PORTB)
-#if defined(PORTD) || defined(PORTC) || defined(PORTF)
+#if defined(PORTD) || defined(PORTC) || defined(NEO_PORTF_OUT)
         if (port == &PORTB) {
 #endif // defined(PORTD/C/F)
 
@@ -798,10 +890,10 @@ void Adafruit_NeoPixel::show(void) {
           : [port] "I"(_SFR_IO_ADDR(PORTB)), [ptr] "e"(ptr), [hi] "r"(hi),
             [lo] "r"(lo));
 
-#if defined(PORTD) || defined(PORTC) || defined(PORTF)
+#if defined(PORTD) || defined(PORTC) || defined(NEO_PORTF_OUT)
     }
 #endif
-#if defined(PORTC) || defined(PORTF)
+#if defined(PORTC) || defined(NEO_PORTF_OUT)
     else
 #endif // defined(PORTC/F)
 #endif // defined(PORTB)
@@ -809,7 +901,7 @@ void Adafruit_NeoPixel::show(void) {
     // PORTC OUTPUT ----------------------------------------------------
 
 #if defined(PORTC)
-#if defined(PORTD) || defined(PORTB) || defined(PORTF)
+#if defined(PORTD) || defined(PORTB) || defined(NEO_PORTF_OUT)
         if (port == &PORTC) {
 #endif // defined(PORTD/B/F)
 
@@ -955,17 +1047,17 @@ void Adafruit_NeoPixel::show(void) {
           : [port] "I"(_SFR_IO_ADDR(PORTC)), [ptr] "e"(ptr), [hi] "r"(hi),
             [lo] "r"(lo));
 
-#if defined(PORTD) || defined(PORTB) || defined(PORTF)
+#if defined(PORTD) || defined(PORTB) || defined(NEO_PORTF_OUT)
     }
 #endif // defined(PORTD/B/F)
-#if defined(PORTF)
+#if defined(NEO_PORTF_OUT)
     else
 #endif
 #endif // defined(PORTC)
 
     // PORTF OUTPUT ----------------------------------------------------
 
-#if defined(PORTF)
+#if defined(NEO_PORTF_OUT)
 #if defined(PORTD) || defined(PORTB) || defined(PORTC)
         if (port == &PORTF) {
 #endif // defined(PORTD/B/C)
@@ -1114,7 +1206,7 @@ void Adafruit_NeoPixel::show(void) {
 #if defined(PORTD) || defined(PORTB) || defined(PORTC)
     }
 #endif // defined(PORTD/B/C)
-#endif // defined(PORTF)
+#endif // defined(NEO_PORTF_OUT)
 
 #if defined(NEO_KHZ400)
   } else { // end 800 KHz, do 400 KHz
@@ -1178,7 +1270,7 @@ void Adafruit_NeoPixel::show(void) {
                  "\n\t" // 2    i--           (T = 18)
                  "brne head20%="
                  "\n" // 2    if(i != 0) -> (next byte)
-                 : [port] "+e"(port), [byte] "+r"(b), [bit] "+r"(bit),
+                 : [port] "+e"(port), [byte] "+r"(b), [bit] "+d"(bit),
                    [next] "+r"(next), [count] "+w"(i)
                  : [hi] "r"(hi), [lo] "r"(lo), [ptr] "e"(ptr));
   }
@@ -1203,7 +1295,7 @@ void Adafruit_NeoPixel::show(void) {
     // PORTD OUTPUT ----------------------------------------------------
 
 #if defined(PORTD)
-#if defined(PORTB) || defined(PORTC) || defined(PORTF)
+#if defined(PORTB) || defined(PORTC) || defined(NEO_PORTF_OUT)
     if (port == &PORTD) {
 #endif // defined(PORTB/C/F)
 
@@ -1294,7 +1386,7 @@ void Adafruit_NeoPixel::show(void) {
                    : [port] "I"(_SFR_IO_ADDR(PORTD)), [ptr] "e"(ptr),
                      [hi] "r"(hi), [lo] "r"(lo));
 
-#if defined(PORTB) || defined(PORTC) || defined(PORTF)
+#if defined(PORTB) || defined(PORTC) || defined(NEO_PORTF_OUT)
     } else // other PORT(s)
 #endif // defined(PORTB/C/F)
 #endif // defined(PORTD)
@@ -1302,7 +1394,7 @@ void Adafruit_NeoPixel::show(void) {
     // PORTB OUTPUT ----------------------------------------------------
 
 #if defined(PORTB)
-#if defined(PORTD) || defined(PORTC) || defined(PORTF)
+#if defined(PORTD) || defined(PORTC) || defined(NEO_PORTF_OUT)
         if (port == &PORTB) {
 #endif // defined(PORTD/C/F)
 
@@ -1391,10 +1483,10 @@ void Adafruit_NeoPixel::show(void) {
                    : [port] "I"(_SFR_IO_ADDR(PORTB)), [ptr] "e"(ptr),
                      [hi] "r"(hi), [lo] "r"(lo));
 
-#if defined(PORTD) || defined(PORTC) || defined(PORTF)
+#if defined(PORTD) || defined(PORTC) || defined(NEO_PORTF_OUT)
     }
 #endif
-#if defined(PORTC) || defined(PORTF)
+#if defined(PORTC) || defined(NEO_PORTF_OUT)
     else
 #endif // defined(PORTC/F)
 #endif // defined(PORTB)
@@ -1402,7 +1494,7 @@ void Adafruit_NeoPixel::show(void) {
     // PORTC OUTPUT ----------------------------------------------------
 
 #if defined(PORTC)
-#if defined(PORTD) || defined(PORTB) || defined(PORTF)
+#if defined(PORTD) || defined(PORTB) || defined(NEO_PORTF_OUT)
         if (port == &PORTC) {
 #endif // defined(PORTD/B/F)
 
@@ -1491,17 +1583,17 @@ void Adafruit_NeoPixel::show(void) {
                    : [port] "I"(_SFR_IO_ADDR(PORTC)), [ptr] "e"(ptr),
                      [hi] "r"(hi), [lo] "r"(lo));
 
-#if defined(PORTD) || defined(PORTB) || defined(PORTF)
+#if defined(PORTD) || defined(PORTB) || defined(NEO_PORTF_OUT)
     }
 #endif // defined(PORTD/B/F)
-#if defined(PORTF)
+#if defined(NEO_PORTF_OUT)
     else
 #endif
 #endif // defined(PORTC)
 
     // PORTF OUTPUT ----------------------------------------------------
 
-#if defined(PORTF)
+#if defined(NEO_PORTF_OUT)
 #if defined(PORTD) || defined(PORTB) || defined(PORTC)
         if (port == &PORTF) {
 #endif // defined(PORTD/B/C)
@@ -1517,31 +1609,31 @@ void Adafruit_NeoPixel::show(void) {
                    "\n\t"
                    "out   %[port], %[hi]"
                    "\n\t"
-                   "rcall bitTimeC"
+                   "rcall bitTimeF"
                    "\n\t"
                    "out   %[port], %[hi]"
                    "\n\t"
-                   "rcall bitTimeC"
+                   "rcall bitTimeF"
                    "\n\t"
                    "out   %[port], %[hi]"
                    "\n\t"
-                   "rcall bitTimeC"
+                   "rcall bitTimeF"
                    "\n\t"
                    "out   %[port], %[hi]"
                    "\n\t"
-                   "rcall bitTimeC"
+                   "rcall bitTimeF"
                    "\n\t"
                    "out   %[port], %[hi]"
                    "\n\t"
-                   "rcall bitTimeC"
+                   "rcall bitTimeF"
                    "\n\t"
                    "out   %[port], %[hi]"
                    "\n\t"
-                   "rcall bitTimeC"
+                   "rcall bitTimeF"
                    "\n\t"
                    "out   %[port], %[hi]"
                    "\n\t"
-                   "rcall bitTimeC"
+                   "rcall bitTimeF"
                    "\n\t"
                    "out  %[port] , %[hi]"
                    "\n\t"
@@ -1565,9 +1657,9 @@ void Adafruit_NeoPixel::show(void) {
                    "\n\t"
                    "brne headF"
                    "\n\t"
-                   "rjmp doneC"
+                   "rjmp doneF"
                    "\n\t"
-                   "bitTimeC:"
+                   "bitTimeF:"
                    "\n\t"
                    "out  %[port], %[next]"
                    "\n\t"
@@ -1585,7 +1677,7 @@ void Adafruit_NeoPixel::show(void) {
                    "\n\t"
                    "ret"
                    "\n\t"
-                   "doneC:"
+                   "doneF:"
                    "\n"
                    : [byte] "+r"(b), [next] "+r"(next), [count] "+w"(i)
                    : [port] "I"(_SFR_IO_ADDR(PORTF)), [ptr] "e"(ptr),
@@ -1594,7 +1686,7 @@ void Adafruit_NeoPixel::show(void) {
 #if defined(PORTD) || defined(PORTB) || defined(PORTC)
     }
 #endif // defined(PORTD/B/C)
-#endif // defined(PORTF)
+#endif // defined(NEO_PORTF_OUT)
 
 #if defined(NEO_KHZ400)
   } else { // 400 KHz
@@ -1659,7 +1751,7 @@ void Adafruit_NeoPixel::show(void) {
                  "\n\t" // 2    i--           (T = 28)
                  "brne head30"
                  "\n" // 1-2  if(i != 0) -> (next byte)
-                 : [port] "+e"(port), [byte] "+r"(b), [bit] "+r"(bit),
+                 : [port] "+e"(port), [byte] "+r"(b), [bit] "+d"(bit),
                    [next] "+r"(next), [count] "+w"(i)
                  : [hi] "r"(hi), [lo] "r"(lo), [ptr] "e"(ptr));
   }
@@ -1729,7 +1821,7 @@ void Adafruit_NeoPixel::show(void) {
                  "\n\t" // 2    i--           (T = 18)
                  "brne head20%="
                  "\n" // 2    if(i != 0) -> (next byte)
-                 : [port] "+e"(port), [byte] "+r"(b), [bit] "+r"(bit),
+                 : [port] "+e"(port), [byte] "+r"(b), [bit] "+d"(bit),
                    [next] "+r"(next), [count] "+w"(i)
                  : [ptr] "e"(ptr), [hi] "r"(hi), [lo] "r"(lo));
 
@@ -1814,7 +1906,7 @@ void Adafruit_NeoPixel::show(void) {
                  "\n\t" // 2    i--           (T = 38)
                  "brne head40%="
                  "\n" // 1-2  if(i != 0) -> (next byte)
-                 : [port] "+e"(port), [byte] "+r"(b), [bit] "+r"(bit),
+                 : [port] "+e"(port), [byte] "+r"(b), [bit] "+d"(bit),
                    [next] "+r"(next), [count] "+w"(i)
                  : [ptr] "e"(ptr), [hi] "r"(hi), [lo] "r"(lo));
   }
@@ -1828,69 +1920,9 @@ void Adafruit_NeoPixel::show(void) {
 
 #elif defined(__arm__)
 
-#if defined(TARGET_GIGA) || defined(TARGET_M4)
-  // Arduino GIGA -----------------------------------------------------------
-  uint8_t *p = pixels, *end = p + numBytes, pix;
-  while (p < end)
-  {
-    pix = *p++;
-    for (int i = 7; i >= 0; i--)
-    {
-      // gpio_write(&gpio->gpio, 1);
-      gpio->write(1);
-
-      // duty cycle determines bit value
-      // if (pix & 0x80)
-      if (bitRead(pix, i) == 0)
-      {
-        // one
-        // wait_ns(400); -> 192 cycles
-#if defined(TARGET_GIGA)
-        for (int j = 0; j < 96; j++)
-#else
-        for (int j = 0; j < 48; j++)
-#endif
-          __NOP();
-
-        // gpio_write(&gpio->gpio, 0);
-        gpio->write(0);
-
-        // wait_ns(850) -> 408 cycles
-#if defined(TARGET_GIGA)
-        for (int j = 0; j < 204; j++)
-#else
-        for (int j = 0; j < 102; j++)
-#endif
-          __NOP();
-      }
-      else
-      {
-        // zero
-        // wait_ns(800) -> 384 cycles
-#if defined(TARGET_GIGA)
-        for (int j = 0; j < 192; j++)
-#else
-        for (int j = 0; j < 96; j++)
-#endif
-          __NOP();
-
-        gpio->write(0);
-        // gpio_write(&gpio->gpio, 0);
-        // wait_ns(450) -> 216 cycles
-#if defined(TARGET_GIGA)
-        for (int j = 0; j < 108; j++)
-#else
-        for (int j = 0; j < 54; j++)
-#endif
-          __NOP();
-      }
-
-      // pix = pix << 1; // shift to next bit
-    }
-  }
     // ARM MCUs -- Teensy 3.0, 3.1, LC, Arduino Due, RP2040 -------------------
 
-#elif defined(ARDUINO_ARCH_RP2040)
+#if defined(ARDUINO_ARCH_RP2040)
   // Use PIO
   rp2040Show(pixels, numBytes);
 
@@ -2345,7 +2377,7 @@ void Adafruit_NeoPixel::show(void) {
     //    pwm->INTEN |= (PWM_INTEN_SEQEND0_Enabled<<PWM_INTEN_SEQEND0_Pos);
 
 // PSEL must be configured before enabling PWM
-#if defined(ARDUINO_ARCH_NRF52840)
+#if defined(ARDUINO_ARCH_NRF52840) || defined(ARDUINO_ARCH_NRF52832)
     pwm->PSEL.OUT[0] = g_APinDescription[pin].name;
 #else
     pwm->PSEL.OUT[0] = g_ADigitalPinMap[pin];
@@ -2361,7 +2393,8 @@ void Adafruit_NeoPixel::show(void) {
 
     // But we have to wait for the flag to be set.
     while (!pwm->EVENTS_SEQEND[0]) {
-#if defined(ARDUINO_NRF52_ADAFRUIT) || defined(ARDUINO_ARCH_NRF52840)
+#if defined(ARDUINO_NRF52_ADAFRUIT) || defined(ARDUINO_ARCH_NRF52840) || \
+    defined(ARDUINO_ARCH_NRF52832)
       yield();
 #endif
     }
@@ -2385,7 +2418,7 @@ void Adafruit_NeoPixel::show(void) {
   } // End of DMA implementation
   // ---------------------------------------------------------------------
   else {
-#ifndef ARDUINO_ARCH_NRF52840
+#if !defined(ARDUINO_ARCH_NRF52840) && !defined(ARDUINO_ARCH_NRF52832)
 // Fall back to DWT
 #if defined(ARDUINO_NRF52_ADAFRUIT)
     // Bluefruit Feather 52 uses freeRTOS
@@ -2552,7 +2585,7 @@ void Adafruit_NeoPixel::show(void) {
 #endif
 
 //----
-#elif defined(XMC1100_XMC2GO) || defined(XMC1400_Arduino_Kit) || defined(XMC1100_H_BRIDGE2GO) || defined(XMC1100_Boot_Kit)  || defined(XMC1300_Boot_Kit)
+#elif defined(XMC1100_XMC2GO) || defined(XMC1400_XMC2GO) || defined(XMC1400_Arduino_Kit) || defined(XMC1100_H_BRIDGE2GO) || defined(XMC1100_Boot_Kit)  || defined(XMC1300_Boot_Kit)
 
   // XMC1100/1200/1300 with ARM Cortex M0 are running with 32MHz, XMC1400 runs with 48MHz so may not work
   // Tried this with a timer/counter, couldn't quite get adequate
@@ -2913,7 +2946,7 @@ if(is800KHz) {
     // ToDo!
   }
 #endif
-#elif defined(ARDUINO_ARCH_STM32) || defined(ARDUINO_ARCH_ARDUINO_CORE_STM32) || defined(_PY32_DEF_)
+#elif defined(ARDUINO_ARCH_STM32) || defined(ARDUINO_ARCH_ARDUINO_CORE_STM32) || defined(_PY32_DEF_) || defined(CONFIG_SOC_FAMILY_STM32)
   uint8_t *p = pixels, *end = p + numBytes, pix = *p++, mask = 0x80;
   uint32_t cyc;
   uint32_t saveLoad = SysTick->LOAD, saveVal = SysTick->VAL;
@@ -3143,9 +3176,9 @@ if(is800KHz) {
 #define ARM_DWT_CTRL_CYCCNTENA          (1 << 0)                // Enable cycle count
 #define ARM_DWT_CYCCNT          (*(volatile uint32_t *)0xE0001004) // Cycle count register
 
-#if defined(ARDUINO_PORTENTA_H7_M7) || defined(ARDUINO_GIGA)
+#if defined(ARDUINO_PORTENTA_H7_M7) || (defined(ARDUINO_ARCH_MBED_GIGA) && defined(TARGET_M7))
 #define F_CPU 480000000
-#elif defined(ARDUINO_PORTENTA_H7_M4)
+#elif defined(ARDUINO_PORTENTA_H7_M4) || (defined(ARDUINO_ARCH_MBED_GIGA) && defined(TARGET_M4)) 
 #define F_CPU 240000000
 #else
 #define F_CPU 48000000
@@ -3373,7 +3406,9 @@ if(is800KHz) {
 
   // END ARCHITECTURE SELECT ------------------------------------------------
 
-#if !(defined(NRF52) || defined(NRF52_SERIES) || defined(ESP32))
+#if defined(ARDUINO_ARCH_CH32) && defined(CH32V4x7)
+  __asm volatile("csrw 0x800, %0" : : "r"(irqState) : "memory");
+#elif !(defined(NRF52) || defined(NRF52_SERIES) || defined(ESP32) || defined(ARDUINO_ARCH_RP2040))
   interrupts();
 #endif
 
@@ -3393,11 +3428,17 @@ void Adafruit_NeoPixel::setPin(int16_t p) {
     pinMode(p, OUTPUT);
     digitalWrite(p, LOW);
   }
+#if defined(ARDUINO_ARCH_RP2040)
+  if (begun && (p >= 0)) { // Move the PIO state machine to the new pin
+    rp2040releasePIO();
+    begun = rp2040claimPIO();
+  }
+#endif
 #if defined(__AVR__)
   port = portOutputRegister(digitalPinToPort(p));
   pinMask = digitalPinToBitMask(p);
 #endif
-#if defined(ARDUINO_ARCH_STM32) || defined(ARDUINO_ARCH_ARDUINO_CORE_STM32)
+#if defined(ARDUINO_ARCH_STM32) || defined(ARDUINO_ARCH_ARDUINO_CORE_STM32) || defined(CONFIG_SOC_FAMILY_STM32)
   gpioPort = digitalPinToPort(p);
   gpioPin = STM_LL_GPIO_PIN(digitalPinToPinName(p));
 #elif defined(_PY32_DEF_)
@@ -3412,14 +3453,6 @@ void Adafruit_NeoPixel::setPin(int16_t p) {
     gpioPin = gpioPin >> 13;
   }
   #endif
-#endif
-#if defined(TARGET_GIGA) || defined(TARGET_M4)
-  gpio = digitalPinToGpio(pin);
-  if (gpio == NULL)
-  {
-      gpio = new mbed::DigitalInOut(digitalPinToPinName(pin), PIN_OUTPUT, PullNone, 0);
-      digitalPinToGpio(pin) = gpio;
-  }
 #endif
 }
 
@@ -3671,10 +3704,12 @@ uint32_t Adafruit_NeoPixel::getPixelColor(uint16_t n) const {
       // attempts to scale back to an approximation of the original 24-bit
       // value used when setting the pixel color, but there will always be
       // some error -- those bits are simply gone. Issue is most
-      // pronounced at low brightness levels.
-      return (((uint32_t)(p[rOffset] << 8) / brightness) << 16) |
-             (((uint32_t)(p[gOffset] << 8) / brightness) << 8) |
-             ((uint32_t)(p[bOffset] << 8) / brightness);
+      // pronounced at low brightness levels. Rounding to the nearest
+      // value (instead of truncating) reduces this error on average.
+      uint8_t half = brightness >> 1;
+      return (((((uint32_t)p[rOffset] << 8) + half) / brightness) << 16) |
+             (((((uint32_t)p[gOffset] << 8) + half) / brightness) << 8) |
+             ((((uint32_t)p[bOffset] << 8) + half) / brightness);
     } else {
       // No brightness adjustment has been made -- return 'raw' color
       return ((uint32_t)p[rOffset] << 16) | ((uint32_t)p[gOffset] << 8) |
@@ -3683,10 +3718,11 @@ uint32_t Adafruit_NeoPixel::getPixelColor(uint16_t n) const {
   } else { // Is RGBW-type device
     p = &pixels[n * 4];
     if (brightness) { // Return scaled color
-      return (((uint32_t)(p[wOffset] << 8) / brightness) << 24) |
-             (((uint32_t)(p[rOffset] << 8) / brightness) << 16) |
-             (((uint32_t)(p[gOffset] << 8) / brightness) << 8) |
-             ((uint32_t)(p[bOffset] << 8) / brightness);
+      uint8_t half = brightness >> 1;
+      return (((((uint32_t)p[wOffset] << 8) + half) / brightness) << 24) |
+             (((((uint32_t)p[rOffset] << 8) + half) / brightness) << 16) |
+             (((((uint32_t)p[gOffset] << 8) + half) / brightness) << 8) |
+             ((((uint32_t)p[bOffset] << 8) + half) / brightness);
     } else { // Return raw color
       return ((uint32_t)p[wOffset] << 24) | ((uint32_t)p[rOffset] << 16) |
              ((uint32_t)p[gOffset] << 8) | (uint32_t)p[bOffset];
@@ -3833,3 +3869,4 @@ neoPixelType Adafruit_NeoPixel::str2order(const char *v) {
   if (w < 0) w = r; // If 'w' not specified, duplicate r bits
   return (w << 6) | (r << 4) | ((g & 3) << 2) | (b & 3);
 }
+

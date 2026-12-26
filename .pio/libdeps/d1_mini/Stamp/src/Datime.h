@@ -12,8 +12,9 @@
 #define UNIX_ALG_TIME_T 4  // ~246us / ~842B Flash (AVR)
 
 #ifndef UNIX_ALG
-#define _UNIX_ALG UNIX_ALG_3
+#define UNIX_ALG UNIX_ALG_3
 #endif
+#define _UNIX_ALG UNIX_ALG
 
 #if _UNIX_ALG == UNIX_ALG_TIME_T
 #include <time.h>
@@ -40,10 +41,17 @@ class Datime {
     uint8_t second = 0;
 
     // день недели (1 пн.. 7 вс)
-    uint8_t weekDay = 1;
+    uint8_t weekDay() const {
+        return StampUtils::dateToWeekDay(day, month, year);
+    }
 
     // день года (1.. 365-366)
-    uint16_t yearDay = 1;
+    uint16_t yearDay() const {
+        return StampUtils::dateToYearDay(day, month, year);
+    }
+
+    // uint8_t weekDay = 1;
+    // uint16_t yearDay = 1;
 
     // ========= CONSTRUCTOR =========
     Datime() {}
@@ -75,21 +83,28 @@ class Datime {
         Datime::hour = hour;
         Datime::minute = minute;
         Datime::second = second;
-        updateDays();
+        // updateDays();
     }
 
     // установить время (год, месяц, день) или (час, минута, секунда)
     void set(uint16_t yh, uint16_t mm, uint16_t ds) {
-        if (yh >= 24) {
-            year = yh;
-            month = mm;
-            day = ds;
-        } else {
-            hour = yh;
-            minute = mm;
-            second = ds;
-        }
-        updateDays();
+        if (yh >= 24) setDate(yh, mm, ds);
+        else setTime(yh, mm, ds);
+    }
+
+    // установить дату (год, месяц, день)
+    void setDate(uint16_t y, uint16_t m, uint16_t d) {
+        year = y;
+        month = m;
+        day = d;
+        // updateDays();
+    }
+
+    // установить время (час, минута, секунда)
+    void setTime(uint8_t h, uint8_t m, uint8_t s) {
+        hour = h;
+        minute = m;
+        second = s;
     }
 
     // установить из unix времени и глобального часового пояса setStampZone
@@ -104,7 +119,7 @@ class Datime {
         unix /= 60ul;
         Datime::hour = unix % 24ul;
         unix /= 24ul;
-        Datime::weekDay = (unix + 3) % 7 + 1;
+        // Datime::weekDay = (unix + 3) % 7 + 1;
         uint32_t z = unix + 719468;
         uint8_t era = z / 146097ul;
         uint16_t doe = z - era * 146097ul;
@@ -116,7 +131,7 @@ class Datime {
         Datime::month = mp + (mp < 10 ? 3 : -9);
         y += (Datime::month <= 2);
         Datime::year = y;
-        Datime::yearDay = StampUtils::dateToYearDay(Datime::day, Datime::month, Datime::year);
+        // Datime::yearDay = StampUtils::dateToYearDay(Datime::day, Datime::month, Datime::year);
 
 #elif _UNIX_ALG == UNIX_ALG_1
         int32_t days, rem;
@@ -134,8 +149,8 @@ class Datime {
         Datime::minute = rem / 60ul;
         Datime::second = rem % 60ul;
 
-        if ((Datime::weekDay = ((3 + days) % 7)) < 0) Datime::weekDay += 7;
-        if (!Datime::weekDay) Datime::weekDay = 7;
+        // if ((Datime::weekDay = ((3 + days) % 7)) < 0) Datime::weekDay += 7;
+        // if (!Datime::weekDay) Datime::weekDay = 7;
 
         years400 = days / 146097L;
         days -= years400 * 146097L;
@@ -155,12 +170,18 @@ class Datime {
         Datime::year = 2000 + years400 * 400 + years100 * 100 + years4 * 4 + remainingyears;
         bool yearleap = remainingyears == 0 && (years4 != 0 || years100 == 0);
 
-        Datime::yearDay = days + 31 + 28 + yearleap;
-        if (Datime::yearDay >= 365u + yearleap) {
-            Datime::yearDay -= 365u + yearleap;
+        // Datime::yearDay = days + 31 + 28 + yearleap;
+        // if (Datime::yearDay >= 365u + yearleap) {
+        //     Datime::yearDay -= 365u + yearleap;
+        //     Datime::year++;
+        // }
+        // Datime::yearDay++;
+
+        uint16_t yearDay = days + 31 + 28 + yearleap;
+        if (yearDay >= 365u + yearleap) {
+            yearDay -= 365u + yearleap;
             Datime::year++;
         }
-        Datime::yearDay++;
 
         Datime::month = 2;
         while (1) {
@@ -178,9 +199,9 @@ class Datime {
         uint16_t days, n, leapyear, years;
         ldiv_t lresult;
         div_t result;
-        if (unix < 946684800) unix = 946684800;
+        if (unix < _STAMP_2000_1_1) unix = _STAMP_2000_1_1;
 
-        unix -= 946684800;              // to 2000-01-01 UTC
+        unix -= _STAMP_2000_1_1;        // to 2000-01-01 UTC
         days = unix / 86400UL;          // 38753+
         fract = unix - days * 86400UL;  // 86400
 
@@ -192,8 +213,8 @@ class Datime {
 
         n = days + 6;
         n %= 7;
-        Datime::weekDay = n;
-        if (!Datime::weekDay) Datime::weekDay = 7;
+        // Datime::weekDay = n;
+        // if (!Datime::weekDay) Datime::weekDay = 7;
 
         lresult = ldiv((long)days, 36525L);  // 38753+
         years = 100 * lresult.quot;
@@ -214,7 +235,7 @@ class Datime {
             days = result.rem;  // <- 365
         }
         Datime::year = 100 + years + 1900;
-        Datime::yearDay = days + 1;
+        // Datime::yearDay = days + 1;
 
         n = 59 + leapyear;
         if (days < n) {
@@ -236,7 +257,7 @@ class Datime {
         Datime::month++;
 
 #elif _UNIX_ALG == UNIX_ALG_3
-        unix -= 946684800;
+        unix -= _STAMP_2000_1_1;
         Datime::second = unix % 60ul;
         unix /= 60ul;
         Datime::minute = unix % 60ul;
@@ -244,7 +265,7 @@ class Datime {
         Datime::hour = unix % 24ul;
 
         uint16_t days = unix / 24ul;
-        Datime::weekDay = (days + 5) % 7 + 1;
+        // Datime::weekDay = (days + 5) % 7 + 1;
 
         bool leap = 0;
         for (Datime::year = 0;; Datime::year++) {
@@ -253,7 +274,7 @@ class Datime {
             days -= 365u + leap;
         }
         Datime::year += 2000;
-        Datime::yearDay = days + 1;
+        // Datime::yearDay = days + 1;
 
         for (Datime::month = 1; Datime::month < 12; Datime::month++) {
             uint8_t dm = StampUtils::daysInMonth(Datime::month);
@@ -264,7 +285,7 @@ class Datime {
         Datime::day = days + 1;
 
 #elif _UNIX_ALG == UNIX_ALG_TIME_T
-        time_t t = unix - 946684800;
+        time_t t = unix - _STAMP_2000_1_1;
         tm tt;
         gmtime_r(&t, &tt);
         Datime::year = tt.tm_year + 1900;
@@ -273,9 +294,9 @@ class Datime {
         Datime::hour = tt.tm_hour;
         Datime::minute = tt.tm_min;
         Datime::second = tt.tm_sec;
-        Datime::weekDay = tt.tm_wday;
-        if (!Datime::weekDay) Datime::weekDay = 7;
-        Datime::yearDay = tt.tm_yday + 1;
+        // Datime::weekDay = tt.tm_wday;
+        // if (!Datime::weekDay) Datime::weekDay = 7;
+        // Datime::yearDay = tt.tm_yday + 1;
 #endif
     }
 
@@ -303,11 +324,27 @@ class Datime {
         itoa(min(year, (uint16_t)9999), buf + 6, DEC);
         return buf + 10;
     }
+    // вывести дату в формате "yyyy-mm-dd" [11]. Вернёт указатель на конец строки
+    char* dateToCharISO(char* buf) const {
+        itoa(min(year, (uint16_t)9999), buf, DEC);
+        buf[4] = '-';
+        _btoa(month, buf + 5);
+        buf[7] = '-';
+        _btoa(day, buf + 8);
+        buf[10] = 0;
+        return buf + 10;
+    }
 
     // вывести дату в формате "dd.mm.yyyy"
     String dateToString() const {
         char buf[11];
         dateToChar(buf);
+        return buf;
+    }
+    // вывести дату в формате "dd.mm.yyyy"
+    String dateToStringISO() const {
+        char buf[11];
+        dateToCharISO(buf);
         return buf;
     }
 
@@ -336,6 +373,13 @@ class Datime {
         timeToChar(buf + 11);
         return buf + 19;
     }
+    // вывести в формате "yyyy-mm-dd hh:mm:ss" [20]. Вернёт указатель на конец строки
+    char* toCharISO(char* buf, char div = ' ') const {
+        dateToCharISO(buf);
+        buf[10] = div;
+        timeToChar(buf + 11);
+        return buf + 19;
+    }
 
     // вывести в формате "dd.mm.yyyy hh:mm:ss"
     String toString(char div = ' ') const {
@@ -343,137 +387,147 @@ class Datime {
         toChar(buf, div);
         return buf;
     }
+    // вывести в формате "dd.mm.yyyy hh:mm:ss"
+    String toStringISO(char div = ' ') const {
+        char buf[20];
+        toCharISO(buf, div);
+        return buf;
+    }
 
     // ========== PARSE ==========
     // yyyy-mm-dd
     bool parseDate(const char* s) {
+        if (!s) return 0;
         if (strlen(s) < 10) return 0;
-        year = atoi(s);
-        s = strchr(s, '-');
-        if (!s) return 0;
-        month = atoi(++s);
-        s = strchr(s, '-');
-        if (!s) return 0;
-        day = atoi(++s);
+
+        uint16_t y = atoi(s);
+        const char* p = strchr(s, '-');
+        if (!p) return 0;
+        uint8_t m = atoi(++p);
+        p = strchr(p, '-');
+        if (!p) return 0;
+        uint8_t d = atoi(++p);
+
+        if (!_valid(y, m, d, hour, minute, second)) return 0;
+        year = y;
+        month = m;
+        day = d;
         return 1;
     }
 
     // hh:mm:ss
     bool parseTime(const char* s) {
+        if (!s) return 0;
         if (strlen(s) < 8) return 0;
-        hour = atoi(s);
-        s = strchr(s, ':');
-        if (!s) return 0;
-        minute = atoi(++s);
-        s = strchr(s, ':');
-        if (!s) return 0;
-        second = atoi(++s);
+
+        uint8_t h = atoi(s);
+        const char* p = strchr(s, ':');
+        if (!p) return 0;
+        uint8_t m = atoi(++p);
+        p = strchr(p, ':');
+        if (!p) return 0;
+        uint8_t sec = atoi(++p);
+
+        if (!_valid(year, month, day, h, m, sec)) return 0;
+        hour = h;
+        minute = m;
+        second = sec;
         return 1;
     }
 
-    // hh:mm:ss или yyyy-mm-dd или yyyy-mm-ddThh:mm:ss
+    // hh:mm:ss или yyyy-mm-dd или yyyy-mm-dd hh:mm:ss
     bool parse(const char* s) {
+        if (!s) return 0;
         uint16_t len = strlen(s);
-        if (len == 19 && s[10] == 'T') {  // dateTtime
-            if (!parseDate(s)) return 0;
-            if (!parseTime(s + 11)) return 0;
+        Datime dt = *this;
+        if (len == 19) {  // dateXtime
+            if (!dt.parseDate(s)) return 0;
+            if (!dt.parseTime(s + 11)) return 0;
         } else if (len == 10) {  // date
-            if (!parseDate(s)) return 0;
+            if (!dt.parseDate(s)) return 0;
         } else if (len == 8) {  // time
-            if (!parseTime(s)) return 0;
+            if (!dt.parseTime(s)) return 0;
         } else {
             return 0;
         }
+        *this = dt;
         return 1;
     }
 
     // <day_week>, dd <month> yyyy hh:mm:ss
     bool parseHTTP(const char* s) {
+        if (!s) return 0;
         char* comma = strchr(s, ',');
         if (!comma) return 0;
 
         s = comma + 2;
-        day = atoi(s);
-        month = 0;
+        if (strlen(s) < 20) return 0;
+
+        uint8_t d = atoi(s);
+        uint8_t mo = 0;
         switch (s[3]) {
-            case 'J': month = (s[4] == 'a') ? 1 : ((s[5] == 'n') ? 6 : 7); break;
-            case 'F': month = 2; break;
-            case 'A': month = (s[5] == 'r') ? 4 : 8; break;
-            case 'M': month = (s[5] == 'r') ? 3 : 5; break;
-            case 'S': month = 9; break;
-            case 'O': month = 10; break;
-            case 'N': month = 11; break;
-            case 'D': month = 12; break;
+            case 'J': mo = (s[4] == 'a') ? 1 : ((s[5] == 'n') ? 6 : 7); break;
+            case 'F': mo = 2; break;
+            case 'A': mo = (s[5] == 'r') ? 4 : 8; break;
+            case 'M': mo = (s[5] == 'r') ? 3 : 5; break;
+            case 'S': mo = 9; break;
+            case 'O': mo = 10; break;
+            case 'N': mo = 11; break;
+            case 'D': mo = 12; break;
             default: return 0;
         }
-        year = atoi(s + 7);
-        hour = atoi(s + 12);
-        minute = atoi(s + 15);
-        second = atoi(s + 18);
+
+        uint16_t y = atoi(s + 7);
+        uint8_t h = atoi(s + 12);
+        uint8_t m = atoi(s + 15);
+        uint8_t sec = atoi(s + 18);
+        if (!_valid(y, mo, d, h, m, sec)) return 0;
+
+        year = y;
+        month = mo;
+        day = d;
+        hour = h;
+        minute = m;
+        second = sec;
         return 1;
     }
 
     // =========== COMPARE ===========
-    bool operator==(const Datime& dt) {
-        return getUnix() == dt.getUnix();
-    }
-    bool operator!=(const Datime& dt) {
-        return getUnix() != dt.getUnix();
-    }
-    bool operator>(const Datime& dt) {
-        return getUnix() > dt.getUnix();
-    }
-    bool operator>=(const Datime& dt) {
-        return getUnix() >= dt.getUnix();
-    }
-    bool operator<(const Datime& dt) {
-        return getUnix() < dt.getUnix();
-    }
-    bool operator<=(const Datime& dt) {
-        return getUnix() <= dt.getUnix();
+    // сравнить, вернёт 0 если равны
+    int8_t compare(const Datime& dt) const {
+        if (year != dt.year) return (year < dt.year) ? -1 : 1;
+        if (month != dt.month) return (month < dt.month) ? -1 : 1;
+        if (day != dt.day) return (day < dt.day) ? -1 : 1;
+        if (hour != dt.hour) return (hour < dt.hour) ? -1 : 1;
+        if (minute != dt.minute) return (minute < dt.minute) ? -1 : 1;
+        if (second != dt.second) return (second < dt.second) ? -1 : 1;
+        return 0;
     }
 
-    bool operator==(uint32_t u) {
-        return getUnix() == u;
-    }
-    bool operator!=(uint32_t u) {
-        return getUnix() != u;
-    }
-    bool operator>(uint32_t u) {
-        return getUnix() > u;
-    }
-    bool operator>=(uint32_t u) {
-        return getUnix() >= u;
-    }
-    bool operator<(uint32_t u) {
-        return getUnix() < u;
-    }
-    bool operator<=(uint32_t u) {
-        return getUnix() <= u;
-    }
+    bool operator==(const Datime& dt) const { return compare(dt) == 0; }
+    bool operator!=(const Datime& dt) const { return compare(dt) != 0; }
+    bool operator<(const Datime& dt) const { return compare(dt) < 0; }
+    bool operator<=(const Datime& dt) const { return compare(dt) <= 0; }
+    bool operator>(const Datime& dt) const { return compare(dt) > 0; }
+    bool operator>=(const Datime& dt) const { return compare(dt) >= 0; }
 
-    bool operator==(const DaySeconds& ds) const {
-        return daySeconds() == ds.seconds;
-    }
-    bool operator!=(const DaySeconds& ds) const {
-        return daySeconds() != ds.seconds;
-    }
-    bool operator>(const DaySeconds& ds) const {
-        return daySeconds() > ds.seconds;
-    }
-    bool operator>=(const DaySeconds& ds) const {
-        return daySeconds() >= ds.seconds;
-    }
-    bool operator<(const DaySeconds& ds) const {
-        return daySeconds() < ds.seconds;
-    }
-    bool operator<=(const DaySeconds& ds) const {
-        return daySeconds() <= ds.seconds;
-    }
+    bool operator==(const DaySeconds& ds) const { return daySeconds() == ds.seconds; }
+    bool operator!=(const DaySeconds& ds) const { return daySeconds() != ds.seconds; }
+    bool operator>(const DaySeconds& ds) const { return daySeconds() > ds.seconds; }
+    bool operator>=(const DaySeconds& ds) const { return daySeconds() >= ds.seconds; }
+    bool operator<(const DaySeconds& ds) const { return daySeconds() < ds.seconds; }
+    bool operator<=(const DaySeconds& ds) const { return daySeconds() <= ds.seconds; }
+
+    bool operator==(uint32_t u) const { return getUnix() == u; }
+    bool operator!=(uint32_t u) const { return getUnix() != u; }
+    bool operator>(uint32_t u) const { return getUnix() > u; }
+    bool operator>=(uint32_t u) const { return getUnix() >= u; }
+    bool operator<(uint32_t u) const { return getUnix() < u; }
+    bool operator<=(uint32_t u) const { return getUnix() <= u; }
 
     // одинаковое время
     bool equals(const Datime& dt) const {
-        return !memcmp(&dt, this, sizeof(Datime));
+        return compare(dt) == 0;
     }
 
     // високосный ли год
@@ -483,7 +537,7 @@ class Datime {
 
     // дата и время корректны
     bool valid() const {
-        return (year >= 2000) && (month >= 1 && month <= 12) && (day >= 1 && day <= 31) && (hour <= 23) && (minute <= 59) && (second <= 59);
+        return _valid(year, month, day, hour, minute, second);
     }
 
     // дата 01.01.2000
@@ -493,7 +547,9 @@ class Datime {
 
     // день года как индекс массива от 0 до 365 независимо от високосного года. 29 февраля имеет индекс 59
     uint16_t dayIndex() const {
-        return ((yearDay >= 60) ? (isLeap() ? yearDay : yearDay + 1) : yearDay) - 1;
+        uint16_t yday = yearDay();
+        // return ((yearDay >= 60) ? (isLeap() ? yearDay : yearDay + 1) : yearDay) - 1;
+        return ((yday >= 60) ? (isLeap() ? yday : yday + 1) : yday) - 1;
     }
 
     // ============= ADD =============
@@ -545,12 +601,32 @@ class Datime {
     // добавить дни
     void addDays(uint32_t d) {
         while (d) {
-            d--;
-            day++;
-            weekDay++;
-            yearDay++;
+            --d;
+            ++day;
+            // weekDay++;
+            // yearDay++;
             _update();
         }
+        /*
+        // fast
+        while (d) {
+            uint8_t dim = StampUtils::daysInMonth(month, year);
+            uint32_t leftInMonth = dim - day;
+
+            if (d <= leftInMonth) {
+                day += d;
+                break;
+            }
+
+            d -= (leftInMonth + 1);
+            day = 1;
+            month++;
+            if (month > 12) {
+                month = 1;
+                year++;
+            }
+        }
+        */
     }
 
     // ============= NEXT =============
@@ -586,16 +662,20 @@ class Datime {
             year++;
             month = 1;
         }
-        updateDays();
+        // updateDays();
     }
 
     // обновить weekDay и yearDay исходя из текущей даты (после ручного изменения)
     void updateDays() {
-        weekDay = StampUtils::dateToWeekDay(day, month, year);
-        yearDay = StampUtils::dateToYearDay(day, month, year);
+        // weekDay = StampUtils::dateToWeekDay(day, month, year);
+        // yearDay = StampUtils::dateToYearDay(day, month, year);
     }
 
    private:
+    static bool _valid(uint16_t year, uint8_t month, uint8_t day, uint8_t hour, uint8_t minute, uint8_t second) {
+        return (year >= 2000) && (month >= 1 && month <= 12) && (day >= 1 && day <= StampUtils::daysInMonth(month, year)) && (hour <= 23) && (minute <= 59) && (second <= 59);
+    }
+
     void _update() {
         if (second > 59) {
             second = 0;
@@ -607,11 +687,11 @@ class Datime {
         }
         if (hour > 23) {
             hour = 0;
-            weekDay++;
-            yearDay++;
+            // weekDay++;
+            // yearDay++;
             day++;
         }
-        if (weekDay > 7) weekDay = 1;
+        // if (weekDay > 7) weekDay = 1;
         if (day > StampUtils::daysInMonth(month, year)) {
             month++;
             day = 1;
@@ -619,7 +699,7 @@ class Datime {
         if (month > 12) {
             year++;
             month = 1;
-            yearDay = 1;
+            // yearDay = 1;
         }
     }
 

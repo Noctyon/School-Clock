@@ -101,8 +101,8 @@ uint8_t day;        // день месяца (1.. 28-31)
 uint8_t hour;       // час (0.. 23)
 uint8_t minute;     // минута (0.. 59)
 uint8_t second;     // секунда (0.. 59)
-uint8_t weekDay;    // день недели (1 пн.. 7 вс) ISO 8601
-uint16_t yearDay;   // день года (1.. 365-366)
+uint8_t weekDay();    // день недели (1 пн.. 7 вс) ISO 8601
+uint16_t yearDay();   // день года (1.. 365-366)
 ```
 
 > Указанные диапазоны справедливы для всех остальных функций библиотеки!
@@ -130,7 +130,7 @@ void set(uint32_t unix);
 uint32_t daySeconds();
 
 // вывести в unix-секунды
-uint32_t getUnix();
+uint32_t getUnix() const;
 
 // ========== TO STRING ==========
 // вывести дату в формате "dd.mm.yyyy" [11]. Вернёт указатель на конец строки
@@ -210,9 +210,6 @@ void nextDay();
 
 // следующий месяц (1 число 00:00:00)
 void nextMonth();
-
-// обновить weekDay и yearDay исходя из текущей даты (после ручного изменения)
-void updateDays();
 ```
 > Все добавления времени в Datime выполняются напрямую, без конвертации в unix, т.е. довольно быстро
 
@@ -231,7 +228,7 @@ void updateDays();
 Конвертер для других классов
 
 ```cpp
-virtual uint32_t getUnix();
+virtual uint32_t getUnix() const;
 
 // =========== GET TIME ===========
 // экспортировать в локальное время Datime
@@ -244,6 +241,10 @@ operator Datime();
 char* dateToChar(char* buf);
 String dateToString();
 
+// вывести дату в формате "yyyy-mm-dd"
+char* dateToCharISO(char* buf);
+String dateToStringISO();
+
 // вывести время в формате "hh:mm:ss"
 char* timeToChar(char* buf);
 String timeToString();
@@ -251,6 +252,10 @@ String timeToString();
 // вывести время и дату в формате "dd.mm.yyyy hh:mm:ss"
 char* toChar(char* buf, char div = ' ');
 String toString(char div = ' ');
+
+// вывести в формате "yyyy-mm-dd hh:mm:ss"
+char* toCharISO(char* buf, char div = ' ');
+String toStringISO(char div = ' ');
 
 // ============ EXPORT EPOCH ============
 
@@ -293,7 +298,7 @@ uint16_t year();
 uint8_t weekDay();
 
 // получить текущий день года
-uint8_t yearDay();
+uint16_t yearDay();
 
 // сравнивается с Datime, uint32_t, DaySeconds
 ```
@@ -345,7 +350,7 @@ bool parseHTTP(const char* s);
 
 // =========== OVERLOAD ===========
 // получить время в секундах
-uint32_t getUnix();
+uint32_t getUnix() const;
 ```
 
 ### StampKeeper
@@ -369,7 +374,7 @@ void sync(uint32_t unix, uint16_t ms = 0, bool skipTicks = false);
 void sync(StampKeeper& keeper, bool skipTicks = false);
 
 // синхронизировать с Datime
-void sync(Datime& dt, uint16_t ms = 0, bool skipTicks = false);
+void sync(const Datime& dt, uint16_t ms = 0, bool skipTicks = false);
 
 // сбросить синхронизацию
 void reset();
@@ -393,7 +398,7 @@ void onSecond(SecondCallback handler);
 void onSync(SyncCallback cb);
 
 // получить текущий unix
-uint32_t getUnix();
+uint32_t getUnix() const;
 
 // получить миллисекунды текущей секунды
 uint16_t ms();
@@ -452,11 +457,11 @@ void loop() {
 
         // вывод в Datime
         Datime dt = rtc;  // или Datime dt(rtc)
-        dt.year;
-        dt.second;
-        dt.hour;
-        dt.weekDay;
-        dt.yearDay;
+        Serial.println(dt.year);
+        Serial.println(dt.second);
+        Serial.println(dt.hour);
+        dt.weekDay();
+        dt.yearDay();
         // ... и прочие методы и переменные Datime
 
         // чтение напрямую, медленнее чем вывод в Datime
@@ -467,7 +472,7 @@ void loop() {
 
         // сравнение
         rtc == DaySeconds(12, 35, 0);            // сравнение с DaySeconds (время равно 12:35:00)
-        rtc == 1738237474;                       // сравнение с unix
+        rtc == 1738237474ul;                     // сравнение с unix
         rtc == Datime(2025, 1, 30, 14, 14, 30);  // сравнение с Datime
     }
 

@@ -230,7 +230,7 @@ void mainLogic() {
       errorCod = 0;
     }
 
-    if (timeNow >= set.workStartTime / 60 && timeNow + 1 <= set.workEndTime / 60 && set.activeDays[now.weekDay - 1]) {
+    if (timeNow >= set.workStartTime / 60 && timeNow + 1 <= set.workEndTime / 60 && set.activeDays[now.weekDay() - 1]) {
       workStatus = 1;
     } else {
       workStatus = 0;
@@ -444,7 +444,7 @@ void setup() {
 
   NTP.begin();
 
-  sett.setPass(db[sta::webPass]);
+  sett.setPass(db[sta::webPass].toString());
   sett.begin();
   sett.setVersion("3.4");
   sett.onBuild(build);

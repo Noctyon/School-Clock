@@ -33,9 +33,11 @@
 
 #ifdef HAS_ESP_IDF_5
 
+#include "esp32-hal-periman.h"
+
 static SemaphoreHandle_t show_mutex = NULL;
 
-void espShow(uint8_t pin, uint8_t *pixels, uint32_t numBytes, boolean is800KHz) {
+void espShow(uint16_t pin, uint8_t *pixels, uint32_t numBytes, boolean is800KHz) {
   // Note: Because rmtPin is shared between all instances, we will
   //  end up releasing/initializing the RMT channels each time we
   //  invoke on different pins. This is probably ok, just not
@@ -50,10 +52,16 @@ void espShow(uint8_t pin, uint8_t *pixels, uint32_t numBytes, boolean is800KHz) 
   static int rmtPin = -1;
 
   if (show_mutex && xSemaphoreTake(show_mutex, SEMAPHORE_TIMEOUT_MS / portTICK_PERIOD_MS) == pdTRUE) {
+    // pinMode() (called by begin() and setPin()) takes the pin away from RMT
+    //  and releases its channel, so set it up again on the next show().
+    if (rmtPin >= 0 && perimanGetPinBusType(rmtPin) != ESP32_BUS_TYPE_RMT_TX) {
+      rmtPin = -1;
+    }
     uint32_t requiredSize = numBytes * 8;
     if (requiredSize > led_data_size) {
       free(led_data);
-      if (led_data = (rmt_data_t *)malloc(requiredSize * sizeof(rmt_data_t))) {
+      led_data = (rmt_data_t *)malloc(requiredSize * sizeof(rmt_data_t));
+      if (led_data != NULL) {
         led_data_size = requiredSize;
       } else {
         led_data_size = 0;
@@ -79,6 +87,7 @@ void espShow(uint8_t pin, uint8_t *pixels, uint32_t numBytes, boolean is800KHz) 
         }
         if (!rmtInit(pin, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_1, 10000000)) {
           log_e("Failed to init RMT TX mode on pin %d", pin);
+          xSemaphoreGive(show_mutex);
           return;
         }
         rmtPin = pin;
@@ -184,7 +193,7 @@ static void IRAM_ATTR ws2812_rmt_adapter(const void *src, rmt_item32_t *dest, si
     *item_num = num;
 }
 
-void espShow(uint8_t pin, uint8_t *pixels, uint32_t numBytes, boolean is800KHz) {
+void espShow(uint16_t pin, uint8_t *pixels, uint32_t numBytes, boolean is800KHz) {
     // Reserve channel
     rmt_channel_t channel = ADAFRUIT_RMT_CHANNEL_MAX;
     for (size_t i = 0; i < ADAFRUIT_RMT_CHANNEL_MAX; i++) {

@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include <LittleFS.h>
 #include <StampKeeper.h>
-#include <StringUtils.h>
+#include <StringUtilsGyver.h>
 
 #ifndef SETT_NO_DB
 #include <GyverDB.h>
@@ -363,6 +363,10 @@ class SettingsBase {
                     Build action(Build::Type::Menu, granted, idh);
                     Builder b(this, action);
                     _build_cb(b);
+                    if (_reload) {
+                        _sendReload();
+                        return;
+                    }
                 }
                 break;
 
@@ -451,7 +455,7 @@ class SettingsBase {
             case SH("ping"): {
                 BSON b;
                 b('{');
-                b[Code::rssi] = getRSSI();
+                b[BSCode(Code::rssi)] = getRSSI();
                 b('}');
                 _answer(b);
                 return;
@@ -488,7 +492,7 @@ class SettingsBase {
 
     void _sendFs(bool granted) {
         String res;
-        if (granted) fs.listDir(res, "/", true);
+        if (granted) fs.listDir(res, "/", ';', ':');
 
         Packet p;
         p('{');
@@ -507,7 +511,7 @@ class SettingsBase {
             p('{');
             p[Code::type] = Code::build;
             p[Code::ws_port] = _ws_port;
-            p[Code::update_tout] = config.updateTout;
+            p[Code::update_tout] = _upd_cb ? config.updateTout : 0;
             p[Code::ping_tout] = config.pingTout;
             p[Code::request_tout] = config.requestTout;
             p[Code::send_tout] = config.sliderTout;
@@ -517,7 +521,6 @@ class SettingsBase {
             p[Code::uptime] = millis() / 1000;
             p[Code::mac] = getMac();
             p[Code::local_ip] = getIP().toString();
-            p[Code::s_ver] = SETTINGS_VER;
             if (_f_ver) p[Code::f_ver] = _f_ver;
             if (custom.p) p[Code::custom_hash] = custom.hash;
             if (_title.length()) p[Code::title] = _title;
