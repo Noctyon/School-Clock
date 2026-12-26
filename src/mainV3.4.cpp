@@ -272,20 +272,21 @@ void mainLogic() {
     }
 
     CL.setBrightness(set.bright * 2);
-  } else if (set.power && errorCod != 0) {
-    switch (errorCod) {
-      case 1:
-        CL.setBrightness(set.bright * 2);
-        CL.fill(0, 0, 174);
-        CL.fill(0xff0000, 0, 87);
-        CL.fill(0, 6, 6);
-        CL.fill(0, 24, 6);
-        CL.fill(0, 39, 6);
-        CL.fill(0, 48, 3);
-        CL.fill(0, 63, 3);
-        CL.fill(0, 69, 9);
-        CL.fill(0, 81, 6);
-      break;
+
+    if (errorCod != 0) {
+      switch (errorCod) {
+        case 1:
+          CL.fill(0, 0, 87);
+          CL.fill(0xff0000, 0, 87);
+          CL.fill(0, 6, 6);
+          CL.fill(0, 24, 6);
+          CL.fill(0, 39, 6);
+          CL.fill(0, 48, 3);
+          CL.fill(0, 63, 3);
+          CL.fill(0, 69, 9);
+          CL.fill(0, 81, 6);
+        break;
+      }
     }
   } else {
     CL.clear();
