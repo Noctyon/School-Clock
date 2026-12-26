@@ -218,16 +218,16 @@ void mainLogic() {
   rtc.tick();
   Datime now(rtc);
   static uint32_t lastUpdateTime, lastDHTTime;
-  static uint8_t currentMode, snakeAllowedFor, temp, errorCod;
+  static uint8_t currentMode, snakeAllowedFor, temp, errorCode;
   static bool workStatus;
 
   if (millis() - lastUpdateTime >= 1000) {
     lastUpdateTime = millis();
     uint16_t timeNow = now.hour * 60 + now.minute + 60 * set.timeZome;
     if (now.year < 2026) {
-      errorCod = 1;
+      errorCode = 1;
     } else {
-      errorCod = 0;
+      errorCode = 0;
     }
 
     if (timeNow >= set.workStartTime / 60 && timeNow + 1 <= set.workEndTime / 60 && set.activeDays[now.weekDay() - 1]) {
@@ -242,7 +242,7 @@ void mainLogic() {
     }
   }
 
-  if (set.power && workStatus && !errorCod) {
+  if (set.power && workStatus && !errorCode) {
     if (now.second < (1 + set.DS3231Length) * 10) currentMode = 1;
     else if (now.second < (set.DS3231Length + 1 + set.lesLength) * 10) currentMode = 2;
     else currentMode = 3;
@@ -273,20 +273,19 @@ void mainLogic() {
 
     CL.setBrightness(set.bright * 2);
 
-    if (errorCod != 0) {
-      switch (errorCod) {
-        case 1:
-          CL.fill(0, 0, 87);
-          CL.fill(0xff0000, 0, 87);
-          CL.fill(0, 6, 6);
-          CL.fill(0, 24, 6);
-          CL.fill(0, 39, 6);
-          CL.fill(0, 48, 3);
-          CL.fill(0, 63, 3);
-          CL.fill(0, 69, 9);
-          CL.fill(0, 81, 6);
-        break;
-      }
+  } else if (set.power && errorCode != 0) {
+    switch (errorCode) {
+      case 1:
+        CL.fill(0, 0, 87);
+        CL.fill(0xff0000, 0, 87);
+        CL.fill(0, 6, 6);
+        CL.fill(0, 24, 6);
+        CL.fill(0, 39, 6);
+        CL.fill(0, 48, 3);
+        CL.fill(0, 63, 3);
+        CL.fill(0, 69, 9);
+        CL.fill(0, 81, 6);
+      break;
     }
   } else {
     CL.clear();
@@ -478,7 +477,7 @@ void loop() {
     lastLogicTime = millis();
     mainLogic();
   }
-  if (snakeStep == -1 && millis() - lastShowTime >= 500) {
+  if (millis() - lastShowTime >= 500) {
     lastShowTime = millis();
     CL.show();
   }
