@@ -46,6 +46,7 @@ struct {
   uint8_t DS3231Length = 1;
   uint8_t lesLength = 2;
   bool nineNotBuz = 0;
+  int8_t tempOffset = 0;
 } set;
 
 FileData set_f(&LittleFS, "/Settings.set", 'a', &set, sizeof(set), 1000);
@@ -218,7 +219,8 @@ void mainLogic() {
   rtc.tick();
   Datime now(rtc);
   static uint32_t lastUpdateTime, lastDHTTime;
-  static uint8_t currentMode, snakeAllowedFor, temp, errorCode;
+  static uint8_t currentMode, snakeAllowedFor, errorCode;
+  static int8_t temp;
   static bool workStatus;
 
   if (millis() - lastUpdateTime >= 1000) {
@@ -254,11 +256,12 @@ void mainLogic() {
     }
     snake();
 
-    if (millis() - lastDHTTime >= 2500) {
+    if (millis() - lastDHTTime >= 5000) {
       lastDHTTime = millis();
       float t = dht.readTemperature();
       if (!isnan(t) && t > 0 && t < 55) {
-        temp = (uint8_t)t;
+        temp = (int8_t)t + set.tempOffset;
+        constrain(temp, 0, 55);
       }
     }
 
@@ -385,7 +388,11 @@ void build(sets::Builder& web) {
       web.Color("Колір термометра", &set.colorDht);
     }
     {
-      sets::Group g4(web, "Екран");
+      sets::Group g4(web, "Термометр");
+      web.Slider("Корекція температури", -5, 5, 1, "°C", &set.tempOffset);
+    }
+    {
+      sets::Group g5(web, "Екран");
       web.Slider("Яскравість", 5, 100, 1, " %", &set.bright);
     }
     web.endMenu();
